@@ -6,13 +6,14 @@ pub fn build(b: *std.Build) !void {
 
     const gmp_dep = b.dependency("gmp", .{});
 
+    const gmp_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+    });
     const gmp = b.addLibrary(.{
         .linkage = .static,
         .name = "gmp",
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-        }),
+        .root_module = gmp_mod,
     });
     b.installArtifact(gmp);
 
@@ -31,7 +32,7 @@ pub fn build(b: *std.Build) !void {
         .CC = "zigcc",
         .CFLAGS = "",
     });
-    gmp.addConfigHeader(gmp_header);
+    gmp_mod.addConfigHeader(gmp_header);
     gmp.installConfigHeader(gmp_header);
 
     const mparam_path = switch (target.result.cpu.arch) {
@@ -39,7 +40,7 @@ pub fn build(b: *std.Build) !void {
         .aarch64 => "mpn/arm64/",
         else => |t| std.debug.panic("TODO support {s}", .{@tagName(t)}),
     };
-    gmp.addIncludePath(gmp_dep.path(mparam_path));
+    gmp_mod.addIncludePath(gmp_dep.path(mparam_path));
 
     const limb_bits = switch (target.result.cpu.arch) {
         .aarch64, .x86_64 => 64,
@@ -47,7 +48,7 @@ pub fn build(b: *std.Build) !void {
     };
 
     const header_files = b.addWriteFiles();
-    gmp.addIncludePath(header_files.getDirectory());
+    gmp_mod.addIncludePath(header_files.getDirectory());
     _ = header_files.addCopyFile(
         try genTable(b, gmp_dep, "gen-fib", "header", 0, limb_bits),
         "fib_table.h",
@@ -77,14 +78,14 @@ pub fn build(b: *std.Build) !void {
         "trialdivtab.h",
     );
 
-    gmp.linkLibC();
-    gmp.linkLibCpp();
-    gmp.addIncludePath(gmp_dep.path("."));
+    gmp_mod.link_libc = true;
+    gmp_mod.link_libcpp = true;
+    gmp_mod.addIncludePath(gmp_dep.path("."));
 
     const config = makeConfigHeader(b, gmp_dep, target);
-    gmp.addConfigHeader(config);
+    gmp_mod.addConfigHeader(config);
 
-    gmp.addCSourceFiles(.{
+    gmp_mod.addCSourceFiles(.{
         .root = gmp_dep.path("."),
         .files = &.{
             "assert.c",
@@ -106,7 +107,7 @@ pub fn build(b: *std.Build) !void {
         .flags = &.{"-DCOUNT_LEADING_ZEROS_NEED_CLZ_TAB"},
     });
 
-    gmp.addCSourceFiles(.{
+    gmp_mod.addCSourceFiles(.{
         .root = gmp_dep.path("mpz"),
         .files = &.{
             "mul_2exp.c",     "clear.c",      "init.c",
@@ -130,14 +131,14 @@ pub fn build(b: *std.Build) !void {
             "iset_ui.c",
         },
     });
-    gmp.addCSourceFiles(.{
+    gmp_mod.addCSourceFiles(.{
         .root = gmp_dep.path("mpq"),
         .files = &.{
             "set_si.c",
             "get_str.c",
         },
     });
-    gmp.addCSourceFiles(.{
+    gmp_mod.addCSourceFiles(.{
         .root = gmp_dep.path("mpf"),
         .files = &.{
             "set_si.c",
@@ -145,7 +146,7 @@ pub fn build(b: *std.Build) !void {
         },
     });
 
-    gmp.addCSourceFile(.{ .file = header_files.addCopyFile(
+    gmp_mod.addCSourceFile(.{ .file = header_files.addCopyFile(
         try genTable(
             b,
             gmp_dep,
@@ -157,7 +158,7 @@ pub fn build(b: *std.Build) !void {
         "mp_bases.c",
     ) });
 
-    gmp.addCSourceFiles(.{
+    gmp_mod.addCSourceFiles(.{
         .root = gmp_dep.path("cxx"),
         .files = &.{
             "isfuns.cc",
@@ -174,7 +175,7 @@ pub fn build(b: *std.Build) !void {
         },
     });
 
-    gmp.addCSourceFiles(.{
+    gmp_mod.addCSourceFiles(.{
         .root = gmp_dep.path("mpn/generic"),
         .files = &.{
             "add.c",                   "fib2m.c",                        "mullo_basecase.c",
@@ -245,7 +246,7 @@ pub fn build(b: *std.Build) !void {
         "-DOPERATION_sec_div_qr",
         "-DOPERATION_sec_div_r",
     }) |op| {
-        gmp.addCSourceFile(.{
+        gmp_mod.addCSourceFile(.{
             .file = gmp_dep.path("mpn/generic/sec_div.c"),
             .flags = &.{op},
         });
@@ -255,7 +256,7 @@ pub fn build(b: *std.Build) !void {
         "-DOPERATION_popcount",
         "-DOPERATION_hamdist",
     }) |op| {
-        gmp.addCSourceFile(.{
+        gmp_mod.addCSourceFile(.{
             .file = gmp_dep.path("mpn/generic/popham.c"),
             .flags = &.{op},
         });
@@ -265,7 +266,7 @@ pub fn build(b: *std.Build) !void {
         "-DOPERATION_sec_pi1_div_qr",
         "-DOPERATION_sec_pi1_div_r",
     }) |op| {
-        gmp.addCSourceFile(.{
+        gmp_mod.addCSourceFile(.{
             .file = gmp_dep.path("mpn/generic/sec_pi1_div.c"),
             .flags = &.{op},
         });
@@ -281,7 +282,7 @@ pub fn build(b: *std.Build) !void {
         "-DOPERATION_xor_n",
         "-DOPERATION_xnor_n",
     }) |op| {
-        gmp.addCSourceFile(.{
+        gmp_mod.addCSourceFile(.{
             .file = gmp_dep.path("mpn/generic/logops_n.c"),
             .flags = &.{op},
         });
@@ -291,7 +292,7 @@ pub fn build(b: *std.Build) !void {
         "-DOPERATION_sec_add_1",
         "-DOPERATION_sec_sub_1",
     }) |op| {
-        gmp.addCSourceFile(.{
+        gmp_mod.addCSourceFile(.{
             .file = gmp_dep.path("mpn/generic/sec_aors_1.c"),
             .flags = &.{op},
         });
@@ -332,7 +333,7 @@ pub fn build(b: *std.Build) !void {
 
     const arch_path, const asm_sources = arch_asm;
     for (asm_sources) |source| {
-        gmp.addAssemblyFile(b.path(b.fmt("vendor/{s}/{s}/{s}", .{
+        gmp_mod.addAssemblyFile(b.path(b.fmt("vendor/{s}/{s}/{s}", .{
             os_path,
             arch_path,
             source,
@@ -348,20 +349,21 @@ fn genTable(
     maybe_nail_bits: ?u64,
     maybe_limb_bits: ?u64,
 ) !std.Build.LazyPath {
+    const gen_fib_mod = b.createModule(.{
+        .target = b.graph.host,
+        .optimize = .ReleaseSafe,
+        .link_libc = true,
+    });
+    gen_fib_mod.addCSourceFile(.{ .file = gmp_dep.path(b.fmt("{s}.c", .{name})) });
     const gen_fib = b.addExecutable(.{
         .name = name,
-        .root_module = b.createModule(.{
-            .target = b.graph.host,
-            .optimize = .ReleaseSafe,
-        }),
+        .root_module = gen_fib_mod,
     });
-    gen_fib.linkLibC();
-    gen_fib.addCSourceFile(.{ .file = gmp_dep.path(b.fmt("{s}.c", .{name})) });
     const run_gen_fib = b.addRunArtifact(gen_fib);
     if (maybe_arg) |arg| run_gen_fib.addArg(arg);
     if (maybe_limb_bits) |limb_bits| run_gen_fib.addArg(b.fmt("{d}", .{limb_bits}));
     if (maybe_nail_bits) |nail_bits| run_gen_fib.addArg(b.fmt("{d}", .{nail_bits}));
-    return run_gen_fib.captureStdOut();
+    return run_gen_fib.captureStdOut(.{});
 }
 
 const native_map = std.EnumMap(std.Target.Cpu.Arch, struct {
